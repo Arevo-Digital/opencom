@@ -1,425 +1,351 @@
-# SaaS Template
+# Opencom
 
-This is a very opinionated template that i initially made for myself to get started on prototypes quicker. I released it as a GitHub template, because i thought that others might find it useful.
+A self-hosted, open-source alternative to Discord and Teamspeak. Communities run their own servers, and users connect to them through the Opencom client. Each server is independent with its own database, users, roles, channels, and permissions -- the client simply manages which servers you're connected to.
 
-it's featuring a full landing / auth / protected dashboard, including email integrations (resend), multi-tenancy, notification system and documentation system. it's made with a bunch of instructions for LLM's to easily prototype with the system.
+## Architecture
 
-## Feature Breakdown
+```
++-------------+          +----------------+
+|  Client DB  |          |   Server DB    |
+| (MongoDB)   |          |   (MongoDB)    |
++------+------+          +-------+--------+
+       |                         |
++------+------+          +-------+--------+
+|   Client    | -------> |    Server      |
+| (Next.js)   |  REST +  | (Express.js)   |
+|             |  WS      |                |
++------+------+          +----------------+
+       |
++------+------+
+| "Dashboard" |
+| Chat UI     |
++-------------+
+```
 
-- Marketing site with responsive nav, hero, feature grid/carousel, and footer
-- Auth system powered by NextAuth v5 (credentials + optional OAuth)
-- Three login modes: `emailAndPassword`, `emailOTP`, or `none`
-- Optional required email confirmation before credentials sign-in
-- Password reset flow (request reset link + token-based password update)
-- Email OTP flow with automatic user creation on first successful code login
-- MongoDB integration for users/auth data (via `@auth/mongodb-adapter`)
-- Resend integration for confirmation emails, OTP codes, and reset links
-- Multi-tenant organizations with automatic personal org creation for new users
-- Organization member management (invite, role updates, remove/leave safeguards)
-- Permission-based access helpers for both server and client components
-- In-app notification system with per-user delivery state + invitation notifications
-- Protected dashboard route groups with custom sidebars and a shared app shell
-- Config-driven rail navigation, footer links/socials, branding, and settings sections
-- Config-driven MDX documentation area with generated sidebar tree + in-page table of contents
-- Reusable UI system based on shadcn + Base UI + HugeIcons + Tailwind CSS v4
-- Dark mode support via `next-themes`
-- TypeScript strict mode + ESLint core-web-vitals config
-- Prebuilt error experiences (`403`, `404`, `500`) and global error boundary
-
-## Upcoming features
-
-- [ ] User API keys
-
-## What This Template Is
-
-This repository is a Next.js App Router starter for SaaS products. It gives you:
-
-- a public-facing landing page (`/`)
-- auth pages (`/login`, `/register`, `/forgot-password`, `/reset-password`)
-- authenticated dashboard sections (`/overview`, `/projects`, `/pages`, `/docs`, etc.)
-- centralized project customization through [`config.ts`](./config.ts)
+- **Client** -- Next.js app with its own MongoDB. Handles client-level user accounts (NextAuth v5), stores which servers you're connected to, and proxies auth requests to remote servers.
+- **Server** -- Express.js app with its own MongoDB. Handles community data: channels, messages, roles, members, bans, and permissions. Exposes a REST API + Socket.IO for real-time chat.
+- **Two separate databases** -- the client DB holds client users and connected server tokens. Each community server has its own DB with its own users, messages, etc.
 
 ## Tech Stack
 
-- Next.js `16.1.6` (App Router)
-- React `19.2.3`
-- TypeScript `strict: true`
-- Tailwind CSS v4
-- shadcn/ui + Base UI primitives
-- HugeIcons
-- NextAuth `5.0.0-beta.30`
-- MongoDB + `@auth/mongodb-adapter`
-- Framer Motion
-- `next-mdx-remote` + `remark-gfm`
-- `bcryptjs`
+| Layer | Technology |
+|-------|-----------|
+| Client | Next.js 16, React 19, TypeScript 5, Tailwind CSS v4 |
+| Client Auth | NextAuth v5 (JWT sessions, email OTP, OAuth) |
+| Client DB | MongoDB (via `mongodb` driver) |
+| Server | Express 5, TypeScript, Mongoose 8 |
+| Server Auth | JWT (jsonwebtoken + bcryptjs) |
+| Server DB | MongoDB (via Mongoose) |
+| Real-time | Socket.IO (server) + socket.io-client (client) |
+| UI | shadcn/ui, @hugeicons/react, sonner (toasts) |
+| Monorepo | pnpm workspaces |
+| Dev Infra | Docker Compose (MongoDB, Meilisearch) |
 
-## Requirements
+## Getting Started
 
-- Node.js version compatible with Next.js 16 (current LTS recommended)
-- `pnpm`
-- MongoDB instance (local or cloud)
-- Resend account/API key if you use any email-delivered auth flows
+### Prerequisites
 
-## Quick Start
+- Node.js 22+
+- pnpm
+- Docker (for MongoDB)
 
-1. Install dependencies.
+### 1. Clone and install
 
 ```bash
+git clone <repo-url>
+cd opencom
 pnpm install
 ```
 
-2. Create local environment file.
+### 2. Start MongoDB
 
 ```bash
-cp .env.example .env.local
+docker compose up -d mongodb
 ```
 
-3. Fill required environment variables (see full matrix below).
+This starts MongoDB on `localhost:27017` with credentials `root`/`password`.
 
-4. Run development server.
+### 3. Configure environment variables
+
+**Client** -- copy `client/.env.example` to `client/.env` and fill in:
+
+```
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+NEXTAUTH_URL=http://localhost:3000
+NEXTAUTH_SECRET=<generate with: openssl rand -base64 32>
+MONGODB_URI=mongodb://root:password@localhost:27017/opencom?authSource=admin
+```
+
+**Server** -- copy `server/.env.example` to `server/.env` and fill in:
+
+```
+PORT=4000
+MONGODB_URI=mongodb://root:password@localhost:27017/opencom-server?authSource=admin
+JWT_SECRET=<generate with: openssl rand -base64 32>
+```
+
+### 4. Run development servers
 
 ```bash
 pnpm dev
 ```
 
-5. Open `http://localhost:3000`.
+This starts both client (port 3000) and server (port 4000) in parallel.
 
-## Scripts
+Or run them individually:
 
-- `pnpm dev` - start local dev server
-- `pnpm build` - production build
-- `pnpm start` - run production server
-- `pnpm lint` - run ESLint
+```bash
+pnpm dev:client   # Next.js on :3000
+pnpm dev:server   # Express on :4000
+```
 
-## Environment Variables
+## Server Backend
 
-### Complete Reference
+The Express server (`server/src/`) is a fully-featured community server with the following components:
 
-| Variable                                      | Required    | Purpose                                                                                                                                          |
-| --------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `MONGODB_URI`                                 | Yes         | Required at startup. Missing value throws immediately from [`lib/mongodb.ts`](./lib/mongodb.ts).                                                 |
-| `NEXTAUTH_SECRET`                             | Yes         | Secret for NextAuth JWT/session security.                                                                                                        |
-| `NEXTAUTH_URL`                                | Recommended | NextAuth base URL, especially important in production.                                                                                           |
-| `NEXT_PUBLIC_APP_URL`                         | Recommended | Used by [`config.ts`](./config.ts) as `siteConfig.url`; drives metadata base URL and email link generation. Defaults to `http://localhost:3000`. |
-| `RESEND_API_KEY`                              | Conditional | Required for email confirmation, email OTP, and forgot-password email delivery.                                                                  |
-| `RESEND_FROM_EMAIL`                           | No          | Custom sender address. Falls back to `${siteConfig.name} <noreply@mail.skxv.dev>`.                                                               |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`   | Optional    | Enables Google OAuth button/provider.                                                                                                            |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`   | Optional    | Enables GitHub OAuth button/provider.                                                                                                            |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | Optional    | Enables Discord OAuth button/provider.                                                                                                           |
-| `TWITTER_CLIENT_ID` / `TWITTER_CLIENT_SECRET` | Optional    | Enables Twitter/X OAuth button/provider.                                                                                                         |
+### Models (`server/src/models/`)
 
-### Auth Mode Requirements Matrix
+| Model | Description |
+|-------|-------------|
+| `server-config` | Singleton config: server name, description, icon, registration/login toggles, owner ID |
+| `user` | Server-level user: username, email, hashed password, avatar, roles |
+| `role` | Custom roles: name, color, position (hierarchy), permissions array, default flag |
+| `category` | Channel grouping: name, position |
+| `channel` | Text channel: name, topic, category, position, per-role permission overrides |
+| `message` | Chat message: channel, author, content, timestamps, edit tracking |
+| `ban` | Ban record: user, reason, banned-by |
 
-| `siteConfig.auth.genericLoginType` | Credentials Login | OTP Login                           | Register Form                                      | Resend Needed?                                                   |
-| ---------------------------------- | ----------------- | ----------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------- |
-| `emailAndPassword`                 | Yes               | No                                  | Enabled                                            | Only if `requireEmailConfirmation=true` or using forgot-password |
-| `emailOTP`                         | No password login | Yes (`/api/auth/request-email-otp`) | Disabled (users auto-created on first OTP success) | Yes                                                              |
-| `none`                             | Disabled          | Disabled                            | Disabled                                           | No (unless you use custom email features)                        |
+### Permission System (`server/src/permissions.ts`)
 
-### `requireEmailConfirmation` Behavior
+11 granular permissions:
 
-When `siteConfig.auth.requireEmailConfirmation` is `true`:
+- `ADMINISTRATOR` -- grants all permissions
+- `MANAGE_SERVER` -- edit server settings
+- `MANAGE_CHANNELS` -- create/edit/delete channels and categories
+- `MANAGE_ROLES` -- create/edit/delete roles
+- `MANAGE_MEMBERS` -- assign roles to members
+- `KICK_MEMBERS` -- remove members from server
+- `BAN_MEMBERS` -- ban/unban members
+- `SEND_MESSAGES` -- send messages in channels
+- `READ_MESSAGES` -- read messages in channels
+- `MANAGE_MESSAGES` -- delete other users' messages
+- `VIEW_CHANNELS` -- see channels in the channel list
 
-- Email/password sign-in blocks unverified users in [`lib/auth.ts`](./lib/auth.ts)
-- Registration requires `RESEND_API_KEY`; otherwise `/api/auth/register` returns `503`
-- Confirm email link uses `/api/auth/confirm-email?token=...`
-- Login form exposes a "Resend confirmation email" action after failed credentials login
+Permission resolution:
 
-## Authentication Architecture
+1. Merge all permissions from the user's roles
+2. If `ADMINISTRATOR` is present, grant everything
+3. Apply channel-level overrides (per-role allow/deny lists)
+4. Server owner bypasses all checks
 
-### Providers
+### Auth (`server/src/middleware/auth.ts`, `server/src/routes/auth.ts`)
 
-Provider wiring happens in two places:
+- JWT-based authentication with 30-day expiry
+- `POST /api/auth/register` -- create account (if registration enabled), assign default role, return JWT. First registered user becomes server owner.
+- `POST /api/auth/login` -- verify credentials, return JWT
+- `GET /api/server/info` -- public endpoint returning server name, description, icon, and registration/login status (used by the client to probe servers)
+- Ban checking on every authenticated request
 
-- [`lib/auth.config.ts`](./lib/auth.config.ts): base provider list + route authorization callback
-- [`lib/auth.ts`](./lib/auth.ts): injects real credentials provider depending on `genericLoginType`, and keeps OAuth providers from `auth.config`
+### API Routes (`server/src/routes/`)
 
-If both credentials and OAuth are effectively disabled, a no-op credentials provider is added to keep NextAuth configuration valid.
+All routes (except `/api/server/info`) require JWT authentication.
 
-### Route Protection
+| Route | Methods | Description |
+|-------|---------|-------------|
+| `/api/auth/register` | POST | Register new user |
+| `/api/auth/login` | POST | Login |
+| `/api/server/info` | GET | Public server info |
+| `/api/server/settings` | GET, PATCH | Server configuration (requires MANAGE_SERVER) |
+| `/api/channels` | GET, POST, PATCH, DELETE | Channel CRUD (requires MANAGE_CHANNELS for mutations) |
+| `/api/channels/:channelId/messages` | GET, POST, PATCH, DELETE | Messages with cursor-based pagination |
+| `/api/roles` | GET, POST, PATCH, DELETE | Role CRUD (requires MANAGE_ROLES) |
+| `/api/members` | GET, PATCH (roles), DELETE (kick) | Member management |
+| `/api/bans` | GET, POST, DELETE | Ban management (requires BAN_MEMBERS) |
+| `/api/categories` | GET, POST, PATCH, DELETE | Category CRUD (requires MANAGE_CHANNELS) |
 
-Protected route logic lives in `callbacks.authorized` inside [`lib/auth.config.ts`](./lib/auth.config.ts).
+### WebSocket (`server/src/socket.ts`)
 
-Protected prefixes:
+Socket.IO server attached to the HTTP server:
 
-- `/overview`
-- `/lists`
-- `/tables`
-- `/documentation`
-- `/documents`
-- `/messages`
-- `/guides`
-- `/resources`
-- `/projects`
-- `/pages`
-- `/docs`
+- **Authentication** -- JWT verified on connection handshake
+- **Channel rooms** -- `join_channel` / `leave_channel` events
+- **Messages** -- `send_message` saves to DB and broadcasts `new_message` to channel room
+- **Typing** -- `typing_start` / `typing_stop` broadcast to channel room
+- **Presence** -- tracks online users, broadcasts join/leave with online count
 
-Auth routes (redirect authenticated users to `/overview`):
+### Auto-initialization
 
-- `/login`
-- `/register`
-- `/forgot-password`
-- `/reset-password`
+On first start, the server automatically creates:
 
-Middleware matcher in [`middleware.ts`](./middleware.ts) excludes API routes, Next static/image assets, `favicon.ico`, `/assets`, and file-extension requests.
+- A default `ServerConfig` document with registration and login enabled
+- A default `Member` role with basic permissions (send/read messages, view channels)
+- A `#general` channel
 
-## Auth API Endpoints
+## Client
 
-| Endpoint                        | Method     | Purpose                     | Important Rules                                                                                  |
-| ------------------------------- | ---------- | --------------------------- | ------------------------------------------------------------------------------------------------ |
-| `/api/auth/[...nextauth]`       | `GET/POST` | NextAuth handlers           | Exported from `lib/auth.ts`.                                                                     |
-| `/api/auth/register`            | `POST`     | Create email/password user  | Only active in `emailAndPassword` mode; password min length 8; optional email confirmation flow. |
-| `/api/auth/confirm-email`       | `GET`      | Verify confirmation token   | Consumes token, sets `users.emailVerified`, redirects to login with query status.                |
-| `/api/auth/resend-confirmation` | `POST`     | Re-issue confirmation email | Requires `requireEmailConfirmation=true` and `RESEND_API_KEY`.                                   |
-| `/api/auth/forgot-password`     | `POST`     | Send password reset link    | Only in `emailAndPassword`; returns generic success message to avoid account enumeration.        |
-| `/api/auth/reset-password`      | `POST`     | Apply new password          | Requires valid unexpired reset token + password length >= 8.                                     |
-| `/api/auth/request-email-otp`   | `POST`     | Send 6-digit OTP code       | Only in `emailOTP`; requires `RESEND_API_KEY`.                                                   |
+The Next.js client (`client/`) provides the user-facing dashboard.
 
-## Token and Email Rules
+### Client-Level Auth
 
-In [`lib/auth-tokens.ts`](./lib/auth-tokens.ts):
+Uses NextAuth v5 with:
 
-- Tokens are SHA-256 hashed before storage
-- Any existing token of same `email + type` is deleted before issuing a new one
-- Expiry durations:
-  - Email confirmation token: 24 hours
-  - Password reset token: 60 minutes
-  - Email OTP: 10 minutes
-- Tokens are single-use (consumed then deleted)
+- Email OTP login (default)
+- Email + password login
+- OAuth providers (Google, Discord, GitHub, Twitter -- configure via env vars)
+- JWT sessions
+- MongoDB adapter for user storage
 
-In [`lib/auth-emails.ts`](./lib/auth-emails.ts):
+### Connected Servers (`client/lib/servers.ts`)
 
-- Email links are built from `siteConfig.url`
-- If `siteConfig.url` is wrong in production, confirmation/reset links will point to the wrong origin
+The client maintains a `connected_servers` MongoDB collection that stores:
 
-## Database Notes
+- Which servers the user is connected to
+- The server URL, name, icon
+- The server-level username
+- An encrypted JWT for authenticating with each server
 
-### Collections Used Directly in This Repo
+A single user can connect to the same server multiple times with different accounts.
 
-- `users`
-- `auth_tokens`
+### Client API Routes (`client/app/api/servers/`)
 
-### User Document Shape (App-Level)
+| Route | Method | Description |
+|-------|--------|-------------|
+| `/api/servers` | GET | List connected servers |
+| `/api/servers` | POST | Save a new server connection |
+| `/api/servers/:id` | GET | Get server with token |
+| `/api/servers/:id` | DELETE | Disconnect from a server |
+| `/api/servers/probe` | POST | Probe a remote server's `/api/server/info` |
+| `/api/servers/auth` | POST | Proxy login/register to a remote server |
 
-Fields used by app logic:
+### UI Components
 
-- `name`
-- `email`
-- `password` (for credentials users)
-- `emailVerified`
-- `image`
-- `createdAt`
-- `updatedAt`
+#### Shell Rail (`components/shell/shell-rail.tsx`)
 
-In `emailOTP` mode, a missing user is created after successful OTP verification with:
+The leftmost sidebar. Shows:
 
-- `name` derived from email local-part
-- `emailVerified` set immediately
+- App logo at top
+- Vertical list of connected server icons (Discord-style, with active indicator pill)
+- "+" button (dashed circle) to add a new server
+- User avatar at bottom (opens account settings dropdown)
 
-## Organizations, Permissions, and Notifications (High-Level)
+#### Add Server Modal (`components/servers/add-server-modal.tsx`)
 
-This template includes a practical multi-tenant setup out of the box:
+Multi-step modal:
 
-- users belong to one or more organizations
-- each user has a `currentOrganizationId`
-- each user automatically gets a personal "home" organization on onboarding/sign-up
-- invitations can be sent to add users to organizations
-- access checks are permission-based and can run on both server and client
-- notifications are shared content + per-user delivery/read state
+1. **Enter domain** -- type a server URL (e.g. `opencomserver.skxv.dev`), client probes the server
+2. **Login / Register** -- tabbed form for logging into or registering on the server. On success, the server is added to the rail and becomes active.
 
-If you need full implementation details, data contracts, and extension patterns, see [`ORGANIZATIONS.md`](./ORGANIZATIONS.md).
+#### Shell Sidebar (`components/shell/shell-sidebar.tsx`)
 
-### Key Concepts
+The inner sidebar, shown when a server is active:
 
-- **Organization**: tenant/workspace record (`organizations`)
-- **Membership**: user role in an org (`organization_memberships`)
-- **Invitation**: pending org join request (`invitations`)
-- **Notification**: shared event payload (`notifications`)
-- **Notification delivery**: per-user state (`notification_deliveries`)
+- **Server dropdown** at top -- server name with chevron, opens menu with: Server Settings, Create Channel, Create Category, Leave Server
+- **Channel list** below -- channels grouped by categories, `#` prefix, click to switch active channel
+- **Create Channel / Create Category dialogs** -- inline dialogs triggered from the dropdown
 
-### Roles and Permissions
+#### Chat Area (`components/chat/chat-area.tsx`)
 
-- Permission catalog lives in [`permissions.ts`](./permissions.ts)
-- Role definitions live in [`roles.ts`](./roles.ts)
-- Role selectors in settings are dynamic from `roles.ts` (no hardcoded list)
-- Use permission checks for authorization rather than role-name string checks
+The main content area when a channel is selected:
 
-### Access Helpers
+- Channel header with name, topic, and connection status
+- Scrollable message list with author avatars, usernames, timestamps
+- Message grouping (consecutive messages from the same author within 5 minutes)
+- Real-time messages via Socket.IO
+- Typing indicator ("User is typing...")
+- Message input with send-on-Enter
 
-- Client hooks: [`hooks/use-permission.ts`](./hooks/use-permission.ts)
-- Server checks: [`lib/organization-access.ts`](./lib/organization-access.ts)
-- Route/API guards: [`lib/permission-route-guards.ts`](./lib/permission-route-guards.ts)
+#### WebSocket Hook (`hooks/use-server-socket.ts`)
 
-### Invitation + Notification UX
+Client-side Socket.IO integration:
 
-- Inviting users creates invitation records and can send email when configured
-- Invitation-related in-app notifications are created regardless of email setup
-- Notification actions support multiple behaviors (`route`, `url`, `open_settings`, `alert_dialog`, invitation accept action)
-- The shell bell dropdown surfaces notifications in [`components/shell/shell-sidebar.tsx`](./components/shell/shell-sidebar.tsx)
+- Connects to the active server with JWT auth
+- Auto-disconnects on server switch
+- Exposes: `sendMessage()`, `joinChannel()`, `leaveChannel()`, `startTyping()`, `stopTyping()`
+- Event listeners: `onMessage()`, `onTyping()`, `onPresence()`
 
-## Config System (`config.ts`)
+### Server Provider (`components/providers/server-provider.tsx`)
 
-All major product-level customization is centralized in [`config.ts`](./config.ts).
+React context managing:
 
-### Top-Level Fields
+- `servers` -- list of connected servers
+- `activeServer` -- currently selected server (with JWT)
+- `activeChannel` -- currently selected channel
+- `channels` / `categories` -- fetched from the active server
+- `switchServer()`, `addServer()`, `removeServer()`, `setActiveChannel()`, `refreshChannels()`
 
-| Field                         | Used In                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------- |
-| `name`                        | Metadata title template, branding in shell/footer/nav, default email sender name |
-| `description`                 | Metadata description                                                             |
-| `url`                         | Metadata base URL + email link origin                                            |
-| `auth`                        | Login mode + email-confirmation requirements                                     |
-| `logo.full`                   | Landing nav/footer branding                                                      |
-| `logo.icon`                   | Auth layout + dashboard shell branding                                           |
-| `nav`                         | Landing navigation links                                                         |
-| `footer.categories`           | Footer link columns                                                              |
-| `footer.socials`              | Footer social icons/links                                                        |
-| `dashboard.sidebar.items`     | Left rail icons + MDX rail mapping                                               |
-| `dashboard.sidebar.utilities` | Bottom utility links in sidebar panel                                            |
-| `dashboard.settings`          | Settings modal sections/items and account menu shortcuts                         |
+### Settings Modal (`components/settings/`)
 
-### Sidebar Rail Item Types
+Dual-scope settings modal:
 
-`dashboard.sidebar.items[].type` supports:
+**Account scope** (user's client-level settings):
 
-- `default`: normal navigation item
-- `mdx`: docs item tied to a local folder
+- Account -- avatar, name, email
+- Appearance -- theme settings
+- Connections -- linked accounts
+- Notifications -- notification preferences
 
-For `mdx` items:
+**Server scope** (remote server administration, opened from server dropdown):
 
-- `folder` is required for content discovery
-- `href` is the URL base (`/docs` in this template)
-- folder path is resolved from project root (e.g. `/content/docs`)
-
-### Social Platform Values
-
-Supported `footer.socials[].platform` values are typed in [`types/index.ts`](./types/index.ts):
-
-- `twitter`
-- `github`
-- `discord`
-- `linkedin`
-- `reddit`
-- `telegram`
-
-## MDX Documentation System
-
-Docs rendering and tree generation live in [`lib/mdx-docs.ts`](./lib/mdx-docs.ts).
-
-Behavior:
-
-- Walks configured folder recursively
-- Ignores dotfiles/dotfolders
-- Supports `.mdx` and `.md`
-- Uses `index.mdx` / `index.md` as folder landing page
-- Builds left sidebar tree from file/folder structure
-- Builds right-side TOC from `##` and `###` headings only
-- Uses `title` and `description` frontmatter when available
-
-Route mapping examples (with default folder `content/docs`):
-
-- `content/docs/index.mdx` -> `/docs`
-- `content/docs/getting-started/index.mdx` -> `/docs/getting-started`
-- `content/docs/getting-started/installation.mdx` -> `/docs/getting-started/installation`
-
-## Routing and Layout Structure
-
-Key route groups:
-
-- `(auth)` for login/register/reset flows
-- `(dashboard)/(home)` for overview/lists/tables/etc.
-- `(dashboard)/(projects)` for project pages
-- `(dashboard)/(pages)` for reusable/error pages
-- `(dashboard)/(docs)` for MDX docs section
-
-Important implementation detail:
-
-- The rail navigation (thin icon column) is config-driven
-- Inner sidebar contents are route-group-specific components and currently hardcoded in each group layout
+- General -- server name, description, toggle registration/login
+- Channels -- list/edit/delete channels
+- Roles -- create/edit/delete roles with permission toggle grid
+- Members -- searchable member list, kick
+- Bans -- view banned users, unban
 
 ## Project Structure
 
-```txt
-app/
-  (auth)/
-  (dashboard)/
-  api/auth/
-components/
-  auth/
-  landing/
-  shell/
-  settings/
-  ui/
-content/docs/
-lib/
-  auth.ts
-  auth.config.ts
-  auth-tokens.ts
-  auth-emails.ts
-  mdx-docs.ts
-  mongodb.ts
-config.ts
-types/
+```
+opencom/
+  package.json              # pnpm workspace root
+  docker-compose.yml        # MongoDB + Meilisearch
+  client/                   # Next.js client (@opencom/client)
+    app/
+      (auth)/               # Login, register, forgot password
+      (dashboard)/
+        (home)/
+          layout.tsx        # Shell + Sidebar + ChatArea
+          page.tsx          # Entry point (renders nothing, chat handles UI)
+      api/
+        servers/            # Server list, probe, auth proxy
+        auth/               # NextAuth routes
+    components/
+      chat/                 # ChatArea, Message, MessageInput
+      providers/
+        server-provider.tsx # Server state management
+      servers/
+        add-server-modal.tsx
+      settings/
+        settings-context.tsx
+        settings-modal.tsx
+        pages/              # Account + server settings pages
+      shell/
+        shell.tsx           # Root shell with providers
+        shell-rail.tsx      # Server icon rail
+        shell-sidebar.tsx   # Channel sidebar
+        shell-content.tsx   # Main content wrapper
+    hooks/
+      use-server-socket.ts  # Socket.IO client hook
+    lib/
+      auth.ts               # NextAuth config
+      mongodb.ts            # MongoDB client
+      servers.ts            # Connected servers CRUD
+    config.ts               # Site config (Opencom branding)
+  server/                   # Express server (@opencom/server)
+    src/
+      index.ts              # Entry point, HTTP server, Socket.IO, init
+      config.ts             # Environment config
+      permissions.ts        # Permission constants + resolution
+      socket.ts             # Socket.IO setup
+      middleware/
+        auth.ts             # JWT auth + permission middleware
+      models/               # Mongoose models (7 models)
+      routes/               # API routes (10 route files)
 ```
 
-## Known Template Placeholders
+## Running Multiple Servers Locally
 
-Some configured links/routes are intentionally starter placeholders and are not implemented yet:
-
-- Landing links like `/pricing`, `/blog`, `/about`, `/careers`, etc.
-- Sidebar utility link `/help`
-- Many settings pages are generic placeholder content
-
-Implement these routes before production launch or adjust links in [`config.ts`](./config.ts).
-
-## Customization Recipes
-
-### Add a New OAuth Provider
-
-1. Add provider env vars.
-2. Add provider setup in [`lib/auth.config.ts`](./lib/auth.config.ts).
-3. Ensure provider key is handled in login/register provider UI mapping if needed.
-
-### Add a New Protected Dashboard Section
-
-1. Add route files under `app/(dashboard)/...`.
-2. Add rail item in [`config.ts`](./config.ts) if needed.
-3. Add path prefix to `protectedRoutes` in [`lib/auth.config.ts`](./lib/auth.config.ts).
-4. Add group-specific sidebar items in the relevant layout component.
-
-### Add New Docs Area From Files
-
-1. Add an `mdx` rail item in [`config.ts`](./config.ts) with `href` + `folder`.
-2. Create markdown/mdx files under that folder.
-3. Ensure file/folder names match desired URL slugs.
-
-## Troubleshooting
-
-- `MONGODB_URI environment variable is not set`
-  - Add `MONGODB_URI` to `.env.local`.
-
-- `RESEND_API_KEY environment variable is not set`
-  - Required for email confirmation, OTP, and forgot-password email flows.
-
-- Confirmation/reset links point to localhost in production
-  - Set `NEXT_PUBLIC_APP_URL` (and `NEXTAUTH_URL`) to your production origin.
-
-- Login works but new protected section is still public
-  - Add the section path to `protectedRoutes` in [`lib/auth.config.ts`](./lib/auth.config.ts).
-
-- Sidebar docs tree is empty
-  - Verify `dashboard.sidebar.items` contains an `mdx` item with correct `href` and valid `folder` path.
-
-## Production Checklist
-
-- Set all required production env vars
-- Use strong `NEXTAUTH_SECRET`
-- Configure OAuth callback URLs correctly
-- Set correct `siteConfig.url` / `NEXT_PUBLIC_APP_URL`
-- Ensure placeholder links are replaced or implemented
-- Run `pnpm build` and `pnpm lint`
-- Verify auth flows for selected login mode
+To test connecting to multiple servers from the client, you can run additional Express server instances on different ports with different databases. Set different `PORT` and `MONGODB_URI` values for each.
 
 ## License
 
-This template is licensed under the MIT License. See [LICENSE](./LICENSE) for details.
+TBD
